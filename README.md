@@ -13,6 +13,8 @@ No cloud, no API keys, no telemetry. Each piece works on its own — take what y
 | [`rig-tools/`](rig-tools/) | An **MCP server** that gives a local model a terminal, file access, web search/fetch, and `sudo` **only after you approve it in a browser page** | one Python file, ~470 lines |
 | [`rig-widget/`](rig-widget/) | A tiny always-on **corner monitor for RAM and AMD GPUs**, including per-process VRAM *without root* | one Python file, GTK3 |
 | [`tor-search/`](tor-search/) | **`.onion` search** through your local Tor proxy — DuckDuckGo's onion endpoint and Ahmia | two scripts, stdlib + curl |
+| [`amd-gpu-map/`](amd-gpu-map/) | **HIP ↔ Vulkan ↔ PCIe ↔ VRAM/GTT truth table** — catches iGPU index mismatches and silent `amdgpu` GTT spillover instantly | one Python file, stdlib only |
+| [`vram-bw-sweep/`](vram-bw-sweep/) | **Bit-exact 1 GiB HIP VRAM bandwidth verifier** — measures real effective GDDR6 GB/s and catches silent ECC retries during OverDrive MCLK tuning | one C++/HIP file + Makefile |
 | [`voice-bridge/`](voice-bridge/) | **Experimental.** Localhost speech-to-text that speaks the Deepgram realtime protocol and transcribes with a local Whisper server | one Node script |
 
 Measured on Ubuntu 24.04 with 4x AMD Radeon AI PRO R9700 (ROCm), but nothing here
@@ -216,12 +218,32 @@ curl -s http://127.0.0.1:8790/health
 Environment: `PORT` (default 8790), `SPEECHES_URL`, `WHISPER_MODEL`, and
 `BRIDGE_VERBOSE=1`.
 
+## 5. amd-gpu-map — HIP ↔ Vulkan ↔ PCIe & GTT eviction checker
+
+Multi-GPU AMD Linux rigs suffer from two silent traps: Vulkan (`vulkaninfo`) and HIP (`amd-smi`) enumerate GPUs in different orders (often accidentally placing Vulkan workloads onto a Ryzen iGPU), and `amdgpu` silently spills excess VRAM into system RAM (GTT) over PCIe instead of throwing OOM.
+
+```bash
+python3 amd-gpu-map/amd-gpu-map.py          # human-readable truth table (flags !GTT if > 500 MB)
+python3 amd-gpu-map/amd-gpu-map.py --json   # machine-readable JSON
+```
+
+## 6. vram-bw-sweep — bit-exact HIP GDDR6 bandwidth & ECC-retry verifier
+
+GDDR6 has hardware ECC replay: pushing AMD OverDrive MCLK too far silently *lowers* effective bandwidth before crashing. Build and run this 1 GiB pattern verifier across every card to find each card's true peak clean MHz:
+
+```bash
+make -C vram-bw-sweep GPU_ARCH=gfx1201
+for g in 0 1 2 3; do HIP_VISIBLE_DEVICES=0,1,2,3 ./vram-bw-sweep/vram_bw_verify $g; done
+```
+
 ## Repository layout
 
 ```
 rig-tools/     rig_tools.py, rig-tools.service.example, mcp-web.json.example, requirements.txt
 rig-widget/    rig-widget
 tor-search/    find_in_dark_web.py, ahmia_query.py
+amd-gpu-map/   amd-gpu-map.py
+vram-bw-sweep/ vram_bw_verify.cpp, Makefile
 voice-bridge/  server.mjs, package.json   (experimental; see above)
 LICENSE        MIT
 ```
